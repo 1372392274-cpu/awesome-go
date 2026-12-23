@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>贷款匹配演示原型</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #172033; background: #f3f6fb; }
+    body { margin: 0; }
+    main { max-width: 860px; margin: 36px auto; padding: 0 18px 48px; }
+    h1 { margin-bottom: 8px; font-size: 28px; }
+    p { line-height: 1.6; }
+    .notice, .card { padding: 16px 18px; border-radius: 12px; background: white; box-shadow: 0 2px 10px #17203312; }
+    .notice { margin: 18px 0; border-left: 4px solid #d99014; }
+    section { margin: 18px 0; padding: 20px; border-radius: 12px; background: white; box-shadow: 0 2px 10px #17203312; }
+    h2 { margin-top: 0; font-size: 19px; }
+    label { display: block; margin: 14px 0 6px; font-weight: 600; }
+    input, select, textarea { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #cbd3df; border-radius: 8px; font: inherit; }
+    textarea { min-height: 125px; resize: vertical; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+    button { margin-top: 14px; padding: 10px 16px; border: 0; border-radius: 8px; color: white; background: #155eef; font: inherit; font-weight: 650; cursor: pointer; }
+    button.secondary { background: #344054; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .muted { color: #596579; font-size: 14px; }
+    .error { color: #b42318; }
+    .tag { display: inline-block; margin-right: 8px; padding: 3px 9px; border-radius: 99px; background: #e8f7ee; color: #167447; font-size: 13px; }
+    .tag.no { background: #fff0ed; color: #b42318; }
+    ul { padding-left: 22px; line-height: 1.7; }
+    @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } main { margin-top: 22px; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>贷款匹配演示原型</h1>
+  <p class="muted">本地运行的规则演示：粘贴可复制的文本，提取结果需人工核实，再进行示例匹配。</p>
+  <div class="notice"><strong>隐私与适用范围：</strong>不要输入真实客户的征信、身份证、电话或营业执照。本原型只在本机处理，不保存、不上传；不支持 PDF/图片 OCR，产品规则及结果均为虚构演示，不是贷款建议或审批承诺。</div>
+
+  <section>
+    <h2>1. 文本提取（演示）</h2>
+    <label for="report">征信文本</label>
+    <textarea id="report" placeholder="粘贴脱敏后的示例文本，例如：姓名：张某&#10;手机号：13800000000&#10;近6个月机构查询次数：3次&#10;当前总负债：12万元"></textarea>
+    <label for="license">营业执照文本（仅经营者填写；上班族留空）</label>
+    <textarea id="license" placeholder="粘贴脱敏后的示例文本，例如：企业名称：某某示例商贸有限公司&#10;统一社会信用代码：91350100M000100Y43"></textarea>
+    <button id="extract" class="secondary" type="button">提取并预览</button>
+    <div id="extraction" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>2. 核对后进行演示匹配</h2>
+    <form id="match-form">
+      <div class="grid">
+        <div>
+          <label for="employment">客户类型</label>
+          <select id="employment" required>
+            <option value="employee">上班族</option>
+            <option value="business">经营者</option>
+          </select>
+        </div>
+        <div>
+          <label for="income">月净收入 / 经营净现金流（元）</label>
+          <input id="income" type="number" min="0" step="100" required>
+        </div>
+        <div>
+          <label for="monthly-debt">每月各项月供合计（元）</label>
+          <input id="monthly-debt" type="number" min="0" step="100" required>
+        </div>
+        <div>
+          <label for="inquiries">近 6/12 个月机构查询次数</label>
+          <input id="inquiries" type="number" min="0" step="1" required>
+        </div>
+      </div>
+      <p class="muted">征信总负债余额与每月月供不是同一指标；请核对原件后分别填写。</p>
+      <button type="submit">查看演示匹配</button>
+    </form>
+    <div id="results" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const escapeText = (value) => {
+    const node = document.createElement("span");
+    node.textContent = value;
+    return node.innerHTML;
+  };
+  async function postJSON(path, data) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "请求失败");
+    return body;
+  }
+  byId("extract").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const target = byId("extraction");
+    button.disabled = true;
+    target.textContent = "正在提取…";
+    try {
+      const fields = await postJSON("/api/extract", {
+        reportText: byId("report").value,
+        licenseText: byId("license").value
+      });
+      const display = [
+        `姓名：${fields.name || "未识别"}`,
+        `电话：${fields.phone || "未识别"}`,
+        `查询次数：${fields.inquiryCount ?? "未识别"}`,
+        `征信总负债余额：${fields.totalDebtYuan == null ? "未识别" : `${fields.totalDebtYuan} 元`}`,
+        `企业名称：${fields.companyName || "未识别"}`,
+        `统一社会信用代码：${fields.unifiedCreditId || "未识别"}`,
+        ...fields.notes
+      ];
+      target.innerHTML = `<div class="card"><ul>${display.map((line) => `<li>${escapeText(line)}</li>`).join("")}</ul><button id="use-extracted" type="button">将查询次数填入匹配表单</button></div>`;
+      byId("use-extracted").addEventListener("click", () => {
+        if (fields.inquiryCount != null) byId("inquiries").value = fields.inquiryCount;
+      });
+    } catch (error) {
+      target.textContent = error.message;
+      target.className = "error";
+    } finally {
+      button.disabled = false;
+    }
+  });
+  byId("match-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const target = byId("results");
+    target.textContent = "正在匹配…";
+    try {
+      const response = await postJSON("/api/match", {
+        employmentType: byId("employment").value,
+        monthlyNetIncome: Number(byId("income").value),
+        monthlyDebt: Number(byId("monthly-debt").value),
+        inquiryCount: Number(byId("inquiries").value),
+        licenseText: byId("license").value
+      });
+      target.innerHTML = `<div class="card">${response.products.map((product) =>
+        `<h3>${escapeText(product.name)} <span class="tag ${product.matched ? "" : "no"}">${product.matched ? "符合演示规则" : "暂不符合"}</span></h3><ul>${product.reasons.map((reason) => `<li>${escapeText(reason)}</li>`).join("")}</ul>`
+      ).join("")}<h3>核实与风险提示</h3><ul>${response.advice.map((item) => `<li>${escapeText(item)}</li>`).join("")}</ul><p class="muted">${escapeText(response.notice)}</p></div>`;
+    } catch (error) {
+      target.textContent = error.message;
+      target.className = "error";
+    }
+  });
+</script>
+</body>
+</html>
